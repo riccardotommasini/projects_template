@@ -1,0 +1,11 @@
+- leader_id: macron
+  leader_name: Emmanuel Macron
+  leader_page: Emmanuel Macron
+  leader_language: en
+  represented_country_iso3: FRA
+  represented_country_qid: Q142
+  position_qids: [Q191954] # Office scope: Macron as President of France
+  trips_pages:
+    - title: List of international presidential trips made by Emmanuel Macron
+      language: en
+      years: [2025]

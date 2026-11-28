@@ -1,0 +1,4 @@
+# Window for analysis, both dates are inclusive
+start_date: "2025-01-01"
+end_date: "2025-06-30"
+window_days: 15

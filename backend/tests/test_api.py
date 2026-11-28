@@ -4,7 +4,7 @@ Run from the repository root:
 
     pytest backend/tests/test_api.py
 
-Requires: fastapi, pydantic, httpx, pytest (backend/requirements.txt plus pytest and httpx).
+Requires: fastapi, pydantic, httpx2, pytest (backend/requirements.txt plus pytest and httpx2).
 
 What is tested:
 1. Every example file of sample_datasets/api/ validates against the response

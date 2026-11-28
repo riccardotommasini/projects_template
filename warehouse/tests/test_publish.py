@@ -118,8 +118,19 @@ def _reader(final, ready, stop, results, n_new) -> None:
     deadline = time.monotonic() + READER_DEADLINE_S
     while time.monotonic() < deadline:
         try:
-            with duckdb.connect(final, read_only=True) as connection:
-                n = connection.execute("SELECT count(*) FROM fact_visit").fetchone()[0]
+            # A pathname lookup can race with the atomic rename itself. DuckDB
+            # may briefly observe the old path while opening the new inode; retry
+            # the open so the assertion concerns complete database states, not a
+            # transient open error at the swap boundary.
+            for attempt in range(20):
+                try:
+                    with duckdb.connect(final, read_only=True) as connection:
+                        n = connection.execute("SELECT count(*) FROM fact_visit").fetchone()[0]
+                    break
+                except duckdb.IOException:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.005)
             counts[n] = counts.get(n, 0) + 1
             if n == n_new:
                 seen_new += 1
