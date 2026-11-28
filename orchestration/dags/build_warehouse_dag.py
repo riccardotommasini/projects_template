@@ -188,34 +188,44 @@ with DAG(
             ]
             if missing_candidate:
                 raise RuntimeError("The fact candidate table was not created")
-            connection.execute("DELETE FROM fact_gdelt_event")
-            connection.execute(
-                """
-                INSERT INTO fact_gdelt_event
-                SELECT gdelt_event_id, resolved_date_key, actor1_country_key,
-                       actor2_country_key, event_type_key, source_url,
-                       goldstein_scale, avg_tone, num_mentions
-                FROM stg_fact_gdelt
-                """
-            )
-            expected_rows = connection.execute("SELECT count(*) FROM stg_fact_gdelt").fetchone()[0]
-            actual_rows = connection.execute("SELECT count(*) FROM fact_gdelt_event").fetchone()[0]
-            duplicate_ids = connection.execute(
-                """
-                SELECT count(*)
-                FROM (
-                    SELECT gdelt_event_id
-                    FROM fact_gdelt_event
-                    GROUP BY gdelt_event_id
-                    HAVING count(*) > 1
+            connection.begin()
+            try:
+                connection.execute("DELETE FROM fact_gdelt_event")
+                connection.execute(
+                    """
+                    INSERT INTO fact_gdelt_event
+                    SELECT gdelt_event_id, resolved_date_key, actor1_country_key,
+                           actor2_country_key, event_type_key, source_url,
+                           goldstein_scale, avg_tone, num_mentions
+                    FROM stg_fact_gdelt
+                    """
                 )
-                """
-            ).fetchone()[0]
-            if actual_rows != expected_rows or duplicate_ids:
-                raise RuntimeError(
-                    f"Fact row-count check failed: expected {expected_rows}, "
-                    f"loaded {actual_rows}, duplicate ids {duplicate_ids}"
-                )
+                expected_rows = connection.execute(
+                    "SELECT count(*) FROM stg_fact_gdelt"
+                ).fetchone()[0]
+                actual_rows = connection.execute(
+                    "SELECT count(*) FROM fact_gdelt_event"
+                ).fetchone()[0]
+                duplicate_ids = connection.execute(
+                    """
+                    SELECT count(*)
+                    FROM (
+                        SELECT gdelt_event_id
+                        FROM fact_gdelt_event
+                        GROUP BY gdelt_event_id
+                        HAVING count(*) > 1
+                    )
+                    """
+                ).fetchone()[0]
+                if actual_rows != expected_rows or duplicate_ids:
+                    raise RuntimeError(
+                        f"Fact row-count check failed: expected {expected_rows}, "
+                        f"loaded {actual_rows}, duplicate ids {duplicate_ids}"
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
 
     finish = EmptyOperator(task_id="finish")
     dimensions = initialize_schema_and_dimensions()
