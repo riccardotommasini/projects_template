@@ -41,9 +41,9 @@ jobs:
         run: python -m pip install -r backend/requirements.txt
 
       - name: Install test dependencies
-        # Starlette's TestClient requires httpx in the backend test suite.
+        # The current Starlette TestClient requires the httpx2 compatibility package.
         run: |
-          python -m pip install pytest httpx
+          python -m pip install pytest httpx2
 
       - name: Compile Python files
         run: python -m compileall -q ingestion warehouse orchestration backend
