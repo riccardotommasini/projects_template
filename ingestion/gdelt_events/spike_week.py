@@ -37,7 +37,7 @@ def md5_file(path: Path) -> str:
 
 def download(url: str, destination: Path) -> int:
     """Download a URL atomically and return the resulting file size."""
-    temporary = destination.with_suffix(destination.suffix + ".part")
+    temporary = destination.with_suffix(destination.suffix + ".part") # Use a temporary file to avoid partial downloads
     try:
         with urllib.request.urlopen(url, timeout=60) as response:
             with temporary.open("wb") as stream:
@@ -46,7 +46,7 @@ def download(url: str, destination: Path) -> int:
                     if not chunk:
                         break
                     stream.write(chunk)
-        temporary.replace(destination)
+        temporary.replace(destination) # Atomically move the temporary file to the final destination
     finally:
         if temporary.exists():
             temporary.unlink()
@@ -126,6 +126,7 @@ def download_week(
         try:
             existing_is_valid = False
             existing_is_corrupt = destination.exists() and not overwrite
+            # Check if the existing file is valid
             if destination.exists() and not overwrite:
                 existing_size = destination.stat().st_size
                 existing_md5 = md5_file(destination)

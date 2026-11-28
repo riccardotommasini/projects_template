@@ -1,6 +1,6 @@
 # GDELT rules dossier (P2-02, C-06)
 
-The four rules below are accepted and implemented in `warehouse/staging/gdelt.sql` (`stg_gdelt_raw` → `stg_gdelt_event`,
+The four rules below are accepted and implemented in `warehouse/staging/build_stg_gdelt_event.sql` (`stg_gdelt_raw` → `stg_gdelt_event`,
 tested in `warehouse/tests/test_staging_gdelt.py`). On the spike week (17–23 Dec 2024) they take **813,679 raw events to
 68,987 usable state-pair events (8.5 %)**. Each rule gives its options, the number that decided it, and its effect on volume.
 

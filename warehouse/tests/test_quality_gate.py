@@ -47,7 +47,7 @@ def build(connection):
         f"INSERT INTO stg_gdelt_raw ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
         [VALID[c] for c in columns],
     )
-    connection.execute((ROOT / "warehouse" / "staging" / "gdelt.sql").read_text())
+    connection.execute((ROOT / "warehouse" / "staging" / "build_stg_gdelt_event.sql").read_text())
     for event_id, (_, replace) in BROKEN.items():
         if "AS gdelt_event_id" not in replace:
             replace = f"{event_id} AS gdelt_event_id, {replace}"

@@ -1,4 +1,4 @@
-"""Tests for the GDELT staging rules (warehouse/staging/gdelt.sql).
+"""Tests for the GDELT staging rules (warehouse/staging/build_stg_gdelt_event.sql).
 
 Run from the repository root:
 
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "warehouse" / "staging"))
 import load_gdelt_raw as loader  # noqa: E402
 
-GDELT_SQL = ROOT / "warehouse" / "staging" / "gdelt.sql"
+GDELT_SQL = ROOT / "warehouse" / "staging" / "build_stg_gdelt_event.sql"
 
 KEPT = dict(
     GlobalEventID=1, Day=20250110, DATEADDED=20250110120000,

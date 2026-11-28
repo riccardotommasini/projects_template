@@ -56,9 +56,10 @@ with DAG(
         database = Path("/data/warehouse/diplomap.duckdb")
         first_day = date.fromisoformat(start_date)
         archives = []
+        # Load all seven days of the GDELT week, to be changed
         for offset in range(7):
             day_dir = raw_dir / (first_day + timedelta(days=offset)).isoformat()
-            archives.extend(day_dir.glob("*.export.CSV.zip"))
+            archives.extend(day_dir.glob("*.export.CSV.zip")) # Add all CSV zip files for the day
         archives.sort()
         if not archives:
             raise RuntimeError(f"No GDELT archives found for {first_day}..{first_day + timedelta(days=6)}")
@@ -66,6 +67,7 @@ with DAG(
         database.parent.mkdir(parents=True, exist_ok=True)
         with duckdb.connect(str(database)) as connection:
             loader.create_schema(connection)
+            # temporary directory is used to extract the zip files, which are deleted after loading
             with tempfile.TemporaryDirectory(prefix="gdelt_load_") as temporary:
                 for archive in archives:
                     loader.load_archive(connection, archive, Path(temporary))

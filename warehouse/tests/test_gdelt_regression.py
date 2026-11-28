@@ -8,7 +8,7 @@ Requires: duckdb, psutil, pytest.
 
 fixtures/gdelt_regression/regression.export.CSV.zip holds 29 real GDELT lines of the spike week (raw text, untouched),
 one or more per difficult case; cases.csv says why each line is there and whether the rules keep it.
-The full chain runs on them: raw load, staging rules (gdelt.sql), quality gate.
+The full chain runs on them: raw load, staging rules (build_stg_gdelt_event.sql), quality gate.
 
 Changing a rule on purpose: run once with UPDATE_GOLDEN=1, then review the diff of expected_stg_gdelt_event.csv
 (and of cases.csv if a case changes side) in the PR. That diff is the effect of the change.
@@ -38,7 +38,7 @@ def run_chain(tmp_path):
     connection = duckdb.connect()
     loader.create_schema(connection)
     loader.load_archive(connection, ARCHIVE, tmp_path)
-    connection.execute((ROOT / "warehouse" / "staging" / "gdelt.sql").read_text())
+    connection.execute((ROOT / "warehouse" / "staging" / "build_stg_gdelt_event.sql").read_text())
     gate.run(connection)
     return connection
 
