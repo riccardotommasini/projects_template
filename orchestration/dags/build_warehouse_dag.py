@@ -65,6 +65,7 @@ with DAG(
                 ).fetchall()
             }
 
+            # Use full rebuild to drap all tables and recreate them from schema.sql + dimensions.sql.
             if full_rebuild:
                 at_risk = {
                     table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
@@ -127,9 +128,10 @@ with DAG(
         import duckdb
 
         database = Path("/data/warehouse/diplomap.duckdb")
-        staging_sql = Path("/opt/diplomap/warehouse/staging/gdelt.sql")
+        staging_sql = Path("/opt/diplomap/warehouse/staging/build_stg_gdelt_event.sql")
         with duckdb.connect(str(database)) as connection:
             connection.execute(staging_sql.read_text(encoding="utf-8"))
+        # stg_gdelt_event is created from stg_gdelt_raw 
 
     @task(pool="duckdb_writer")
     def run_gdelt_quality_gate() -> None:
@@ -145,6 +147,7 @@ with DAG(
         missing = [result["rule_id"] for result in results if result["status"] == "table_missing"]
         if missing:
             raise RuntimeError(f"GDELT quality gate could not find required tables: {missing}")
+        # stg_gdelt_event is cleaned
 
     @task(pool="duckdb_writer")
     def load_gdelt_fact() -> None:
@@ -176,8 +179,8 @@ with DAG(
                     "The GDELT fact load requires prepared dimensions and schema; "
                     f"missing tables: {missing}"
                 )
-            connection.execute(candidate_sql.read_text(encoding="utf-8"))
-            results = quarantine.run(connection, ["stg_fact_gdelt"])
+            connection.execute(candidate_sql.read_text(encoding="utf-8")) # stg_fact_gdelt is created from stg_gdelt_event
+            results = quarantine.run(connection, ["stg_fact_gdelt"]) # stg_fact_gdelt is cleaned
             missing_candidate = [
                 result["rule_id"]
                 for result in results

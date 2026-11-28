@@ -9,7 +9,7 @@ This file holds the decisions and the key numbers the contracts rely on, one sec
 
 Measured on the spike week (17–23 Dec 2024, 672 files) with `warehouse/profiling/gdelt_profiling.ipynb`; section numbers
 in brackets. The rules built on them, with their options and effect on volume, are in
-`warehouse/profiling/gdelt_rules.md` and applied by `warehouse/staging/gdelt.sql`.
+`warehouse/profiling/gdelt_rules.md` and applied by `warehouse/staging/build_stg_gdelt_event.sql`.
 
 | Measure | Value | Section |
 | --- | ---: | --- |
