@@ -17,6 +17,21 @@ with DAG(
     start = EmptyOperator(task_id="start")
 
     @task(pool="duckdb_writer")
+    def load_country_reference_task() -> dict:
+        from warehouse.duckdb_client import open_database
+        from warehouse.staging.country_reference import load_country_reference
+
+        with open_database("/data/warehouse/diplomap.duckdb") as connection:
+            connection.begin()
+            try:
+                summary = load_country_reference(connection)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        return summary
+
+    @task(pool="duckdb_writer")
     def load_staging_collection_task() -> dict:
         from pathlib import Path
 
@@ -187,6 +202,7 @@ with DAG(
     finish = EmptyOperator(task_id="finish")
 
     staging_collection = load_staging_collection_task()
+    country_reference = load_country_reference_task()
     gdelt_staging = build_gdelt_staging()
     gdelt_quality_gate = run_gdelt_quality_gate()
     production = load_production_warehouse()
@@ -195,5 +211,7 @@ with DAG(
 
     # Existing GDELT path
     start >> staging_collection >> gdelt_staging
+    start >> country_reference
     gdelt_staging >> gdelt_quality_gate
-    gdelt_quality_gate >> production >> gdelt_fact >> production_validation >> finish
+    [country_reference, gdelt_quality_gate] >> production
+    production >> gdelt_fact >> production_validation >> finish

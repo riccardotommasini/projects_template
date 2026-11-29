@@ -4,15 +4,10 @@ INSERT INTO dim_country (country_key, country_name, iso3_code, fips_code, cameo_
 SELECT row_number() OVER (ORDER BY reference.iso3_code)::INTEGER,
        reference.country_name,
        reference.iso3_code,
-       collected.fips_code,
+       reference.fips_code,
        reference.cameo_code,
        reference.region
-FROM stg_country_reference AS reference
-LEFT JOIN (
-    SELECT iso3_code, max(fips_code) AS fips_code
-    FROM stg_country
-    GROUP BY iso3_code
-) AS collected ON collected.iso3_code = reference.iso3_code;
+FROM stg_country_reference AS reference;
 
 INSERT INTO dim_date (date_key, year, month, week, day)
 WITH calendar AS (

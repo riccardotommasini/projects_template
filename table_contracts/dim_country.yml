@@ -8,9 +8,8 @@ description: >
   in fact_visit, actor 1 country and actor 2 country in fact_gdelt_event.
   It carries the three country-code systems needed to join the sources.
 sources:
-  - Wikidata (ISO 3166 alpha-3)
-  - GDELT CAMEO.country.txt (CAMEO actor country codes)
-  - FIPS 10-4 country list (GDELT geography fields)
+  - DB/CAMEO.country.txt (country names and CAMEO actor country codes)
+  - DB/countrycode.csv (ISO3, FIPS and continent)
 primary_key: [country_key]
 unique: [[iso3_code], [fips_code], [cameo_code]]
 columns:
@@ -21,7 +20,7 @@ columns:
   - name: country_name
     type: VARCHAR
     nullable: false
-    description: English name of the country.
+    description: Country name from the CAMEO reference label.
   - name: iso3_code
     type: VARCHAR
     nullable: false
@@ -41,5 +40,5 @@ columns:
 business_rules:
   - SCD Type 1. A change is a correction of reference data and overwrites the previous value.
   - The report types the codes CHAR(3) and CHAR(2). DuckDB does not enforce CHAR lengths, so the DDL uses VARCHAR with a CHECK on the length.
-  - The crosswalk between the three code systems is built in staging. A country that cannot be resolved is quarantined with a reason, never dropped silently.
+  - The crosswalk between CAMEO, ISO3 and FIPS is built and validated in staging; unresolved mappings fail the reference load.
   - fips_code and cameo_code are nullable because some entities lack one of them. The quality gate must reject any GDELT event whose actor country cannot be resolved through cameo_code.
