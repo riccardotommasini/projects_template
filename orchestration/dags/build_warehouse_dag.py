@@ -1,16 +1,16 @@
-"""Build the GDELT staging tables and load the validated fact table."""
+"""Build staging and production tables for the warehouse"""
 
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, task
 from pendulum import datetime
 
-from assets import gdelt_landing
+from assets import gdelt_landing, wikidata_landing
 
 
 with DAG(
     dag_id="diplomap_build_warehouse",
     start_date=datetime(2024, 12, 17, tz="UTC"),
-    schedule=gdelt_landing,
+    schedule=[gdelt_landing, wikidata_landing],
     catchup=False,
     tags=["diplomap", "warehouse"],
     params={
@@ -29,10 +29,28 @@ with DAG(
     start = EmptyOperator(task_id="start")
 
     @task(pool="duckdb_writer")
-    def initialize_schema_and_dimensions() -> None:
+    def load_staging_collection_task() -> dict:
         import logging
         from pathlib import Path
 
+        from warehouse.staging.loader import load_staging_collection
+
+        resolved_root = Path("/data/resolved/wikidata")
+        if not resolved_root.is_dir():
+            raise RuntimeError(f"Resolved Wikidata directory does not exist: {resolved_root}")
+        collections = sorted(
+            path
+            for path in resolved_root.iterdir()
+            if path.is_dir() and (path / "manifest.json").is_file()
+        )
+
+        if not collections:
+            raise RuntimeError(f"No resolved Wikidata collection found in {resolved_root}")
+
+        return load_staging_collection(
+            collection_path=collections[-1],
+            database_path="/data/warehouse/diplomap.duckdb",
+        )
         import duckdb
         from airflow.sdk import get_current_context
         from pendulum import now
@@ -135,9 +153,8 @@ with DAG(
 
     @task(pool="duckdb_writer")
     def run_gdelt_quality_gate() -> None:
-        from pathlib import Path
-
         import duckdb
+        from pathlib import Path
 
         from warehouse.quality_gate import quarantine
 
@@ -148,6 +165,46 @@ with DAG(
         if missing:
             raise RuntimeError(f"GDELT quality gate could not find required tables: {missing}")
         # stg_gdelt_event is cleaned
+
+    @task(pool="duckdb_writer")
+    def load_production_warehouse() -> dict:
+        from warehouse.production_loader import load_production
+
+        return load_production(database_path="/data/warehouse/diplomap.duckdb")
+
+    @task(pool="duckdb_writer")
+    def validate_production_warehouse() -> dict:
+        from pathlib import Path
+
+        from warehouse.duckdb_client import open_database
+        from warehouse.production_loader import production_summary
+
+        database = Path("/data/warehouse/diplomap.duckdb")
+        required_tables = {
+            "dim_country",
+            "dim_date",
+            "dim_event_type",
+            "dim_leader",
+            "fact_visit",
+            "fact_gdelt_event",
+        }
+        with open_database(database) as connection:
+            existing_tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = 'main'"
+                ).fetchall()
+            }
+            missing_tables = sorted(required_tables - existing_tables)
+            if missing_tables:
+                raise RuntimeError(f"Production tables are missing: {missing_tables}")
+
+            summary = production_summary(connection)
+            if any(count < 0 for count in summary.values()):
+                raise RuntimeError(f"Invalid production row counts: {summary}")
+
+        return summary
 
     @task(pool="duckdb_writer")
     def load_gdelt_fact() -> None:
@@ -228,8 +285,15 @@ with DAG(
                 raise
 
     finish = EmptyOperator(task_id="finish")
-    dimensions = initialize_schema_and_dimensions()
-    staging = build_gdelt_staging()
-    quality_gate = run_gdelt_quality_gate()
-    production = load_gdelt_fact()
-    start >> dimensions >> staging >> quality_gate >> production >> finish
+
+    staging_collection = load_staging_collection_task()
+    gdelt_staging = build_gdelt_staging()
+    gdelt_quality_gate = run_gdelt_quality_gate()
+    production = load_production_warehouse()
+    gdelt_fact = load_gdelt_fact()
+    production_validation = validate_production_warehouse()
+
+    # Existing GDELT path
+    start >> staging_collection >> gdelt_staging
+    gdelt_staging >> gdelt_quality_gate
+    gdelt_quality_gate >> production >> gdelt_fact >> production_validation >> finish

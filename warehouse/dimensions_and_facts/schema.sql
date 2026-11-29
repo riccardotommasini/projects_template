@@ -6,7 +6,7 @@ Two atomic fact tables (fact_visit, fact_gdelt_event) linked only through the
 conformed dimensions dim_country and dim_date. The KPI layer (v_kpi_visit,
 v_visit_event) is built on top of these tables and lives in warehouse/views/.
 
-The script is a full rebuild: it drops the seven tables in reverse dependency
+The script is a full rebuild: it drops the six tables in reverse dependency
 order, then recreates them. Everything is created in the default schema (main).
 Constraints checked here are row-level rules; cross-table rules (for example
 "visitor country = country represented by the leader") belong to the quality
@@ -17,6 +17,7 @@ DROP TABLE IF EXISTS fact_gdelt_event;
 DROP TABLE IF EXISTS fact_visit;
 DROP TABLE IF EXISTS dim_leader;
 DROP TABLE IF EXISTS dim_event_type;
+-- Remove the legacy visit-type dimension when rebuilding an existing database.
 DROP TABLE IF EXISTS dim_visit_type;
 DROP TABLE IF EXISTS dim_date;
 DROP TABLE IF EXISTS dim_country;
@@ -35,7 +36,7 @@ CREATE TABLE dim_country (
     region        VARCHAR
 );
 
-/* Static calendar, one row per day from 2024-12-17 to 2025-07-15. */
+/* Static calendar covering the analysis period plus both configured margins. */
 CREATE TABLE dim_date (
     date_key  DATE NOT NULL PRIMARY KEY,
     year      INTEGER NOT NULL,
@@ -55,15 +56,8 @@ CREATE TABLE dim_event_type (
     CHECK (is_cooperative = (quad_class IN (1, 2)))
 );
 
-/* Static closed list defined by the project. */
-CREATE TABLE dim_visit_type (
-    visit_type_key    INTEGER NOT NULL PRIMARY KEY,
-    visit_type_label  VARCHAR NOT NULL UNIQUE
-        CHECK (visit_type_label IN ('state', 'working', 'summit', 'ceremony', 'unknown'))
-);
-
 /* SCD Type 2: one row per leader and office period. valid_to is the last day
-   in office (inclusive); NULL means the office is still held. */
+   in office (inclusive); NULL is an open interval with no recorded end date */
 CREATE TABLE dim_leader (
     leader_key               INTEGER NOT NULL PRIMARY KEY,
     leader_id                VARCHAR NOT NULL,          /* Wikidata QID */
@@ -84,11 +78,11 @@ CREATE TABLE fact_visit (
     leader_key           INTEGER NOT NULL REFERENCES dim_leader (leader_key),
     visitor_country_key  INTEGER NOT NULL REFERENCES dim_country (country_key),
     host_country_key     INTEGER NOT NULL REFERENCES dim_country (country_key),
-    visit_type_key       INTEGER NOT NULL REFERENCES dim_visit_type (visit_type_key),
     start_date_key       DATE    NOT NULL REFERENCES dim_date (date_key),
     end_date_key         DATE    NOT NULL REFERENCES dim_date (date_key),
     duration_days        INTEGER NOT NULL,
-    is_multilateral      BOOLEAN NOT NULL,
+    is_multilateral      BOOLEAN,  -- TRUE confirmed; FALSE explicitly ruled out; NULL unknown
+    is_transit           BOOLEAN,  -- TRUE transit/stopover; FALSE no matching wording; NULL no details
     matched_in_gdelt     BOOLEAN NOT NULL,
     wiki_page_id         BIGINT  NOT NULL,
     wiki_revision_id     BIGINT  NOT NULL,
@@ -99,13 +93,11 @@ CREATE TABLE fact_visit (
     CHECK (start_date_key <= end_date_key),
     CHECK (visitor_country_key <> host_country_key),
     CHECK (duration_days = (end_date_key - start_date_key) + 1),
-    CHECK (pre_window_start  = start_date_key - 15),
-    CHECK (pre_window_end    = start_date_key - 1),
-    CHECK (post_window_start = end_date_key + 1),
-    CHECK (post_window_end   = end_date_key + 15)
+    CHECK (pre_window_start <= pre_window_end),
+    CHECK (post_window_start <= post_window_end)
 );
 
-/* Grain: one GDELT event between the visiting and the host country (either order). */
+/* Grain: one GDELT event between two different states. The visitor-host filter is in v_visit_event (C-02). */
 CREATE TABLE fact_gdelt_event (
     gdelt_event_id      BIGINT  NOT NULL PRIMARY KEY,       /* GLOBALEVENTID */
     event_date_key      DATE    NOT NULL REFERENCES dim_date (date_key),
