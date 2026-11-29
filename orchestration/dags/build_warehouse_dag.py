@@ -103,6 +103,7 @@ with DAG(
             "fact_visit",
             "fact_gdelt_event",
         }
+        required_views = {"v_visit_event", "v_kpi_visit"}
         with open_database(database) as connection:
             existing_tables = {
                 row[0]
@@ -114,6 +115,17 @@ with DAG(
             missing_tables = sorted(required_tables - existing_tables)
             if missing_tables:
                 raise RuntimeError(f"Production tables are missing: {missing_tables}")
+
+            existing_views = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT table_name FROM information_schema.views "
+                    "WHERE table_schema = 'main'"
+                ).fetchall()
+            }
+            missing_views = sorted(required_views - existing_views)
+            if missing_views:
+                raise RuntimeError(f"Production views are missing: {missing_views}")
 
             summary = production_summary(connection)
             if any(count < 0 for count in summary.values()):
@@ -199,6 +211,20 @@ with DAG(
                 connection.rollback()
                 raise
 
+    @task(pool="duckdb_writer")
+    def build_serving_views() -> None:
+        from warehouse.duckdb_client import open_database
+        from warehouse.views.build_views import build_views
+
+        with open_database("/data/warehouse/diplomap.duckdb") as connection:
+            connection.begin()
+            try:
+                build_views(connection)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+
     finish = EmptyOperator(task_id="finish")
 
     staging_collection = load_staging_collection_task()
@@ -207,6 +233,7 @@ with DAG(
     gdelt_quality_gate = run_gdelt_quality_gate()
     production = load_production_warehouse()
     gdelt_fact = load_gdelt_fact()
+    serving_views = build_serving_views()
     production_validation = validate_production_warehouse()
 
     # Existing GDELT path
@@ -214,4 +241,4 @@ with DAG(
     start >> country_reference
     gdelt_staging >> gdelt_quality_gate
     [country_reference, gdelt_quality_gate] >> production
-    production >> gdelt_fact >> production_validation >> finish
+    production >> gdelt_fact >> serving_views >> production_validation >> finish
