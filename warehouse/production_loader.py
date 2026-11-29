@@ -11,6 +11,7 @@ WAREHOUSE_DIRECTORY = Path(__file__).resolve().parent
 SCHEMA_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/schema.sql"
 DIMENSIONS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/dimensions.sql"
 FACTS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/facts.sql"
+CAMEO_EVENTCODES_FILE = WAREHOUSE_DIRECTORY.parent / "DB/CAMEO.eventcodes.txt"
 DEFAULT_ANALYSIS_CONFIG = WAREHOUSE_DIRECTORY.parent / "ingestion/config/analysis.yaml"
 
 
@@ -21,6 +22,10 @@ def load_production(database_path=DEFAULT_DATABASE, analysis_config=DEFAULT_ANAL
         connection.execute("BEGIN TRANSACTION")
         try:
             set_analysis_variables(connection, analysis)
+            connection.execute(
+                "SET VARIABLE cameo_eventcodes_file = ?",
+                [str(CAMEO_EVENTCODES_FILE)],
+            )
             execute_sql_file(connection, SCHEMA_FILE)
             execute_sql_file(connection, DIMENSIONS_FILE)
             execute_sql_file(connection, FACTS_FILE)

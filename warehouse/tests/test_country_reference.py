@@ -55,7 +55,7 @@ def test_dimensions_use_reference_fips_without_wikidata_country_staging(tmp_path
         [{"ISO3": "FRA", "FIPS": "FR", "Continent": "Europe"}],
     )
     connection = duckdb.connect(":memory:")
-    monkeypatch.chdir(ROOT)
+    monkeypatch.chdir(tmp_path)
     try:
         load_country_reference(connection, cameo_file, countrycode_file)
         connection.execute(
@@ -71,6 +71,10 @@ def test_dimensions_use_reference_fips_without_wikidata_country_staging(tmp_path
             """
         )
         connection.execute((ROOT / "warehouse/dimensions_and_facts/schema.sql").read_text())
+        connection.execute(
+            "SET VARIABLE cameo_eventcodes_file = ?",
+            [str(ROOT / "DB/CAMEO.eventcodes.txt")],
+        )
         connection.execute("SET VARIABLE analysis_start_date = '2025-01-01'")
         connection.execute("SET VARIABLE analysis_end_date = '2025-01-31'")
         connection.execute("SET VARIABLE analysis_window_days = 1")

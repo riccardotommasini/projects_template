@@ -25,7 +25,7 @@ INSERT INTO dim_event_type (event_type_key, cameo_code, root_code, quad_class, i
 WITH source_codes AS (
     SELECT CAMEOEVENTCODE AS cameo_code, left(CAMEOEVENTCODE, 2) AS root_code
     FROM read_csv(
-        'DB/CAMEO.eventcodes.txt',
+        getvariable('cameo_eventcodes_file'),
         delim = '\t',
         header = true,
         columns = {'CAMEOEVENTCODE': 'VARCHAR', 'EVENTDESCRIPTION': 'VARCHAR'}
