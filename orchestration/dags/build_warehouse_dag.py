@@ -6,6 +6,11 @@ from pendulum import datetime
 
 from assets import gdelt_landing, wikidata_landing
 
+# Every task writes the build file; publish_warehouse swaps it in as the published file at the very end.
+# The published file is only read (staging copy), never written in place.
+BUILD = "/data/warehouse/warehouse_build.duckdb"
+FINAL = "/data/warehouse/diplomap.duckdb"
+
 
 with DAG(
     dag_id="diplomap_build_warehouse",
@@ -17,11 +22,43 @@ with DAG(
     start = EmptyOperator(task_id="start")
 
     @task(pool="duckdb_writer")
+    def start_build_and_copy_staging() -> dict:
+        """Start from an empty build file, then copy the stg_* and quality_* tables of the published file into it.
+
+        The ingestion DAGs load the raw and staging tables into the published file. They are copied (definition
+        with its constraints, then rows) from a read-only attachment, so the build never writes the published
+        file. On a first run the published file does not exist, or holds none of these tables: nothing is copied.
+        """
+        from pathlib import Path
+
+        import duckdb
+
+        from warehouse.publish import prepare_build_path
+
+        build = prepare_build_path(BUILD, final_path=FINAL)
+        copied = []
+        if Path(FINAL).is_file():
+            with duckdb.connect(str(build)) as connection:
+                connection.execute(f"ATTACH '{FINAL}' AS published (READ_ONLY)")
+                tables = connection.execute(
+                    "SELECT table_name, sql FROM duckdb_tables() "
+                    "WHERE database_name = 'published' AND schema_name = 'main' "
+                    "AND (table_name LIKE 'stg\\_%' ESCAPE '\\' OR table_name LIKE 'quality\\_%' ESCAPE '\\') "
+                    "ORDER BY table_name"
+                ).fetchall()
+                for table, definition in tables:
+                    connection.execute(definition)
+                    connection.execute(f'INSERT INTO main."{table}" SELECT * FROM published.main."{table}"')
+                    copied.append(table)
+                connection.execute("DETACH published")
+        return {"build": str(build), "copied_tables": copied}
+
+    @task(pool="duckdb_writer")
     def load_country_reference_task() -> dict:
         from warehouse.duckdb_client import open_database
         from warehouse.staging.country_reference import load_country_reference
 
-        with open_database("/data/warehouse/diplomap.duckdb") as connection:
+        with open_database(BUILD) as connection:
             connection.begin()
             try:
                 summary = load_country_reference(connection)
@@ -51,7 +88,7 @@ with DAG(
 
         return load_staging_collection(
             collection_path=collections[-1],
-            database_path="/data/warehouse/diplomap.duckdb",
+            database_path=BUILD,
         )
 
     @task(pool="duckdb_writer")
@@ -60,7 +97,7 @@ with DAG(
 
         import duckdb
 
-        database = Path("/data/warehouse/diplomap.duckdb")
+        database = Path(BUILD)
         staging_sql = Path("/opt/diplomap/warehouse/staging/build_stg_gdelt_event.sql")
         with duckdb.connect(str(database)) as connection:
             connection.execute(staging_sql.read_text(encoding="utf-8"))
@@ -73,7 +110,7 @@ with DAG(
 
         from warehouse.quality_gate import quarantine
 
-        database = Path("/data/warehouse/diplomap.duckdb")
+        database = Path(BUILD)
         with duckdb.connect(str(database)) as connection:
             results = quarantine.run(connection, ["stg_gdelt_event"])
         missing = [result["rule_id"] for result in results if result["status"] == "table_missing"]
@@ -85,7 +122,7 @@ with DAG(
     def load_production_warehouse() -> dict:
         from warehouse.production_loader import load_production
 
-        return load_production(database_path="/data/warehouse/diplomap.duckdb")
+        return load_production(database_path=BUILD)
 
     @task(pool="duckdb_writer")
     def validate_production_warehouse() -> dict:
@@ -94,7 +131,7 @@ with DAG(
         from warehouse.duckdb_client import open_database
         from warehouse.production_loader import production_summary
 
-        database = Path("/data/warehouse/diplomap.duckdb")
+        database = Path(BUILD)
         required_tables = {
             "dim_country",
             "dim_date",
@@ -141,7 +178,7 @@ with DAG(
 
         from warehouse.quality_gate import quarantine
 
-        database = Path("/data/warehouse/diplomap.duckdb")
+        database = Path(BUILD)
         candidate_sql = Path("/opt/diplomap/warehouse/dimensions_and_facts/fact_gdelt.sql")
         required_tables = {
             "dim_country",
@@ -216,7 +253,7 @@ with DAG(
         from warehouse.duckdb_client import open_database
         from warehouse.views.build_views import build_views
 
-        with open_database("/data/warehouse/diplomap.duckdb") as connection:
+        with open_database(BUILD) as connection:
             connection.begin()
             try:
                 build_views(connection)
@@ -225,8 +262,31 @@ with DAG(
                 connection.rollback()
                 raise
 
+    @task
+    def sync_graph() -> dict:
+        """Project the build file into Neo4j (read-only), so the graph matches the warehouse about to be published."""
+        import os
+
+        import duckdb
+        from neo4j import GraphDatabase
+
+        from warehouse.diplomatic_graph.sync import sync
+
+        auth = (os.environ.get("NEO4J_USER", "neo4j"), os.environ["NEO4J_PASSWORD"])
+        with duckdb.connect(BUILD, read_only=True) as connection, \
+                GraphDatabase.driver(os.environ.get("NEO4J_URI", "bolt://neo4j:7687"), auth=auth) as driver:
+            return sync(connection, driver)
+
+    @task(pool="duckdb_writer")
+    def publish() -> str:
+        """Last step: atomic swap of the build file as the published file. Every connection to it is closed."""
+        from warehouse.publish import publish_warehouse
+
+        return str(publish_warehouse(BUILD, FINAL))
+
     finish = EmptyOperator(task_id="finish")
 
+    build_start = start_build_and_copy_staging()
     staging_collection = load_staging_collection_task()
     country_reference = load_country_reference_task()
     gdelt_staging = build_gdelt_staging()
@@ -235,10 +295,12 @@ with DAG(
     gdelt_fact = load_gdelt_fact()
     serving_views = build_serving_views()
     production_validation = validate_production_warehouse()
+    graph = sync_graph()
+    published = publish()
 
-    # Existing GDELT path
-    start >> staging_collection >> gdelt_staging
-    start >> country_reference
+    # Existing GDELT path, on the build file
+    start >> build_start >> [staging_collection, country_reference]
+    staging_collection >> gdelt_staging
     gdelt_staging >> gdelt_quality_gate
     [country_reference, gdelt_quality_gate] >> production
-    production >> gdelt_fact >> serving_views >> production_validation >> finish
+    production >> gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish
