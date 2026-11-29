@@ -1,0 +1,45 @@
+name: stg_country_reference
+type: table
+layer: staging
+grain: One ISO3 country code in the shared ISO/CAMEO reference.
+description: >
+  Validated country reference used to build dim_country. It is kept separate
+  from stg_country because it is a global reference, not a result of one
+  Wikidata collection.
+sources:
+  - DB/CAMEO.country.txt
+  - DB/countrycode.csv
+primary_key: [iso3_code]
+unique: [[cameo_code]]
+columns:
+  - name: iso3_code
+    type: VARCHAR
+    nullable: false
+  - name: country_name
+    type: VARCHAR
+    nullable: false
+  - name: fips_code
+    type: VARCHAR
+    nullable: true
+  - name: cameo_code
+    type: VARCHAR
+    nullable: false
+  - name: region
+    type: VARCHAR
+    nullable: false
+  - name: source_cameo_file
+    type: VARCHAR
+    nullable: false
+  - name: source_countrycode_file
+    type: VARCHAR
+    nullable: false
+  - name: loaded_at
+    type: TIMESTAMPTZ
+    nullable: false
+business_rules:
+  - Keep only country-level CAMEO codes; aggregate regions and non-country actors are excluded.
+  - Apply the four known CAMEO-to-ISO3 aliases before joining the two sources.
+  - Require a one-to-one ISO3 join; never select an arbitrary duplicate.
+  - Use the CAMEO label as the country name and countrycode.csv for FIPS and continent.
+  - Exclude CAMEO groups and unsupported territories ALA, GUF, GLP, MTQ and NFK.
+  - Fail on any other CAMEO code that has no countrycode.csv match.

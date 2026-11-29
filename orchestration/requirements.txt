@@ -1,0 +1,10 @@
+# Dependencies imported by the ingestion DAGs and warehouse loaders.
+# They are installed in the Airflow image with Airflow's official constraints.
+beautifulsoup4
+duckdb
+lxml
+neo4j==6.3.0
+pandas
+psutil
+PyYAML
+requests
